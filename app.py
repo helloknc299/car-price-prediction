@@ -1,45 +1,35 @@
-from flask import Flask, request, render_template_string
+import streamlit as st
+import pickle
 import pandas as pd
-import joblib
 
-app = Flask(__name__)
+# Load model and encoder
+model = pickle.load(open("model.pkl", "rb"))
+encoder = pickle.load(open("encoder.pkl", "rb"))
 
-model = joblib.load('car_price_model.pkl')
-encoder = joblib.load('encoder.pkl')
+st.title("Car Price Prediction")
 
-cat_features = ['Fuel_Type', 'Seller_Type', 'Transmission']
-num_features = ['Year', 'Present_Price', 'Kms_Driven', 'Owner']
+# Input fields
+year = st.number_input("Year of Purchase", min_value=1990, max_value=2025, value=2015)
+present_price = st.number_input("Present Price (in Lakhs)", min_value=0.0, format="%.2f")
+kms_driven = st.number_input("KMs Driven", min_value=0)
+fuel_type = st.selectbox("Fuel Type", ["Petrol", "Diesel", "CNG"])
+seller_type = st.selectbox("Seller Type", ["Dealer", "Individual"])
+transmission = st.selectbox("Transmission", ["Manual", "Automatic"])
+owner = st.number_input("Number of Owners", min_value=0, max_value=3)
 
-html = """ ... """  # Copy your HTML form code here
+if st.button("Predict Price"):
+    # Create DataFrame from user input
+    input_df = pd.DataFrame([[year, present_price, kms_driven, fuel_type, seller_type, transmission, owner]],
+                            columns=['Year', 'Present_Price', 'Kms_Driven', 'Fuel_Type', 'Seller_Type', 'Transmission',
+                                     'Owner'])
 
+    # Encode categorical variables
+    encoded_cats = encoder.transform(input_df[['Fuel_Type', 'Seller_Type', 'Transmission']])
+    encoded_df = pd.DataFrame(encoded_cats, columns=encoder.get_feature_names_out())
 
-@app.route('/')
-def home():
-    return render_template_string(html)
+    # Drop original categorical columns and concat encoded ones
+    input_df = pd.concat([input_df.drop(['Fuel_Type', 'Seller_Type', 'Transmission'], axis=1), encoded_df], axis=1)
 
-
-@app.route('/predict', methods=['POST'])
-def predict():
-    Year = int(request.form['Year'])
-    Present_Price = float(request.form['Present_Price'])
-    Kms_Driven = int(request.form['Kms_Driven'])
-    Owner = int(request.form['Owner'])
-    Fuel_Type = request.form['Fuel_Type']
-    Seller_Type = request.form['Seller_Type']
-    Transmission = request.form['Transmission']
-
-    data = {'Year': Year, 'Present_Price': Present_Price, 'Kms_Driven': Kms_Driven,
-            'Owner': Owner, 'Fuel_Type': Fuel_Type, 'Seller_Type': Seller_Type, 'Transmission': Transmission}
-
-    df = pd.DataFrame([data])
-    encoded = encoder.transform(df[cat_features])
-    encoded_df = pd.DataFrame(encoded, columns=encoder.get_feature_names_out(cat_features))
-    final_df = pd.concat([df[num_features], encoded_df], axis=1)
-    prediction = model.predict(final_df)
-    output = round(prediction[0], 2)
-
-    return render_template_string(html, prediction_text=f"Predicted Price: ₹ {output} Lakh")
-
-
-if __name__ == "__main__":
-    app.run(debug=True)
+    # Predict
+    prediction = model.predict(input_df)[0]
+    st.success(f"Predicted Selling Price: ₹ {prediction:.2f} Lakhs")
